@@ -8,6 +8,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import ru.javarush.app.exception.dto.ErrorResponseDTO;
+import ru.javarush.app.task.exception.TaskAccessDeniedException;
+import ru.javarush.app.task.exception.TaskEditingNotAllowedException;
+import ru.javarush.app.task.exception.TaskNotFoundException;
+import ru.javarush.app.task.exception.TaskStatusTransitionException;
 import ru.javarush.app.user.exception.EmailAlreadyExistsException;
 import ru.javarush.app.user.exception.InvalidCurrentPasswordException;
 import ru.javarush.app.user.exception.UserNotFoundException;
@@ -38,7 +42,7 @@ public class GlobalExceptionHandler {
                 .stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining("; "));
-        return createErrorResponseDTO(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+        return createErrorResponseDTO(HttpStatus.BAD_REQUEST, message, request);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -63,5 +67,29 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public ErrorResponseDTO handleUserNotFoundException(UserNotFoundException exception, HttpServletRequest request) {
         return createErrorResponseDTO(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TaskNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorResponseDTO handleTaskNotFoundException(TaskNotFoundException exception, HttpServletRequest request) {
+        return createErrorResponseDTO(HttpStatus.NOT_FOUND, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TaskEditingNotAllowedException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponseDTO handleTaskEditingNotAllowedException(TaskEditingNotAllowedException exception, HttpServletRequest request) {
+        return createErrorResponseDTO(HttpStatus.CONFLICT, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TaskStatusTransitionException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponseDTO handleTaskStatusTransitionException(TaskStatusTransitionException exception, HttpServletRequest request) {
+        return createErrorResponseDTO(HttpStatus.CONFLICT, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TaskAccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponseDTO handleTaskAccessDeniedException(TaskAccessDeniedException exception, HttpServletRequest request) {
+        return createErrorResponseDTO(HttpStatus.FORBIDDEN, exception.getMessage(), request);
     }
 }

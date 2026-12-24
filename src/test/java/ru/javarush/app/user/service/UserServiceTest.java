@@ -37,7 +37,7 @@ class UserServiceTest {
 
 
     @BeforeEach
-    void initArguments() {
+    void initData() {
         email = "newuser@email.ru";
         password = "password";
         encodedPassword = "encodedPassword";

@@ -20,7 +20,6 @@ public class UserService {
     }
 
     public void registerUser(String email, String password) {
-
         email = email.strip().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {

@@ -1,0 +1,78 @@
+databaseChangeLog:
+  - changeSet:
+      id: 2
+      author: developer
+      changes:
+        - createTable:
+            tableName: tasks
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+
+              - column:
+                  name: title
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: description
+                  type: VARCHAR(500)
+
+              - column:
+                 name: status
+                 type: VARCHAR(15)
+                 defaultValue: TODO
+                 constraints:
+                   nullable: false
+
+              - column:
+                 name: priority
+                 type: VARCHAR(10)
+                 defaultValue: LOW
+                 constraints:
+                   nullable: false
+
+              - column:
+                 name: deadline
+                 type: TIMESTAMP
+
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - addForeignKeyConstraint:
+                  baseTableName: tasks
+                  baseColumnNames: user_id
+                  constraintName: fk_tasks_users
+                  referencedTableName: users
+                  referencedColumnNames: id
+
+              - addCheckConstraint:
+                  tableName: tasks
+                  constraintName: chk_tasks_status
+                  checkConstraint: "status IN ('TODO', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')"
+
+              - addCheckConstraint:
+                  tableName: tasks
+                  constraintName: chk_tasks_priority
+                  checkConstraint: "priority IN ('LOW', 'MEDIUM', 'HIGH')"
