@@ -30,7 +30,6 @@ public class UserController {
     @PostMapping("/update/password")
     public ResponseEntity<Void> updatePassword(@Valid @RequestBody UpdatePasswordRequest request) {
         userService.updatePassword(request.email(), request.currentPassword(), request.newPassword());
-
         return ResponseEntity.noContent().build();
     }
 }

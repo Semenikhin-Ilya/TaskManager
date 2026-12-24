@@ -3,6 +3,9 @@ package ru.javarush.app.user.service;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import ru.javarush.app.user.entity.User;
+import ru.javarush.app.user.exception.EmailAlreadyExistsException;
+import ru.javarush.app.user.exception.InvalidCurrentPasswordException;
+import ru.javarush.app.user.exception.UserNotFoundException;
 import ru.javarush.app.user.repository.UserRepository;
 
 @Service
@@ -21,7 +24,7 @@ public class UserService {
         email = email.strip().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("The email already exists");
+            throw new EmailAlreadyExistsException("The email already exists");
         }
 
         User user = new User(email, passwordEncoder.encode(password));
@@ -29,10 +32,10 @@ public class UserService {
     }
 
     public void updatePassword(String email, String currentPassword, String newPassword) {
-        User user = userRepository.findByEmail(email).orElseThrow(() -> new RuntimeException("Email not found"));
+        User user = userRepository.findByEmail(email).orElseThrow(() -> new UserNotFoundException("Email not found"));
 
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            throw new IllegalArgumentException("Wrong password");
+            throw new InvalidCurrentPasswordException("Wrong password");
         }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
