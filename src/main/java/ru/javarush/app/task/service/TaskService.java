@@ -1,6 +1,8 @@
 
 package ru.javarush.app.task.service;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -32,27 +34,45 @@ public class TaskService {
     private final TaskMapper taskMapper;
     private final UserRepository userRepository;
 
-    public TaskService(TaskRepository taskRepository, TaskMapper taskMapper, UserRepository userRepository) {
+    private final Counter tasksCreatedCounter;
+    private final Counter tasksCompletedCounter;
+
+    public TaskService(
+            TaskRepository taskRepository,
+            TaskMapper taskMapper,
+            UserRepository userRepository,
+            MeterRegistry meterRegistry
+    ) {
         this.taskRepository = taskRepository;
         this.taskMapper = taskMapper;
         this.userRepository = userRepository;
+
+        this.tasksCreatedCounter = meterRegistry.counter("tasks.created");
+        this.tasksCompletedCounter = meterRegistry.counter("tasks.completed");
     }
 
     public TaskResponseDTO createTask(CreateTaskRequestDTO dto, User requester) {
         return createTask(dto, requester, null);
     }
 
-    public TaskResponseDTO createTask(CreateTaskRequestDTO dto, User requester, Long ownerId) {
+    public TaskResponseDTO createTask(
+            CreateTaskRequestDTO dto,
+            User requester,
+            Long ownerId
+    ) {
         User owner = requester;
 
         if (ownerId != null) {
             requireAdmin(requester);
 
-            owner = userRepository.findById(ownerId).orElseThrow(() -> new UserNotFoundException("User not found"));
+            owner = userRepository.findById(ownerId)
+                    .orElseThrow(() -> new UserNotFoundException("User not found"));
         }
 
         Task task = taskMapper.toEntity(dto, owner);
         Task savedTask = taskRepository.save(task);
+
+        tasksCreatedCounter.increment();
 
         return taskMapper.toResponseDTO(savedTask);
     }
@@ -73,7 +93,8 @@ public class TaskService {
             }
         }
 
-        Specification<Task> specification = (root, query, cb) -> cb.conjunction();
+        Specification<Task> specification =
+                (root, query, cb) -> cb.conjunction();
 
         if (!isAdmin(requester)) {
             specification = specification.and((root, query, cb) ->
@@ -98,17 +119,23 @@ public class TaskService {
                     cb.lessThan(root.get("deadline"), deadlineBefore));
         }
 
-        return taskRepository.findAll(specification, pageable).map(taskMapper::toResponseDTO);
+        return taskRepository.findAll(specification, pageable)
+                .map(taskMapper::toResponseDTO);
     }
 
-    public Page<TaskResponseDTO> getTasksForUser(Long userId, User requester, Pageable pageable) {
+    public Page<TaskResponseDTO> getTasksForUser(
+            Long userId,
+            User requester,
+            Pageable pageable
+    ) {
         requireAdmin(requester);
 
         if (!userRepository.existsById(userId)) {
             throw new UserNotFoundException("User not found");
         }
 
-        return taskRepository.findAllByUserId(userId, pageable).map(taskMapper::toResponseDTO);
+        return taskRepository.findAllByUserId(userId, pageable)
+                .map(taskMapper::toResponseDTO);
     }
 
     public TaskResponseDTO getTaskById(Long taskId, User requester) {
@@ -123,8 +150,11 @@ public class TaskService {
     ) {
         Task task = findAccessibleTask(taskId, requester);
 
-        if (task.getStatus() != TaskStatus.TODO && task.getStatus() != TaskStatus.IN_PROGRESS) {
-            throw new TaskEditingNotAllowedException("Task cannot be edited in its current status");
+        if (task.getStatus() != TaskStatus.TODO
+                && task.getStatus() != TaskStatus.IN_PROGRESS) {
+            throw new TaskEditingNotAllowedException(
+                    "Task cannot be edited in its current status"
+            );
         }
 
         taskMapper.updateEntity(task, dto);
@@ -142,13 +172,19 @@ public class TaskService {
         Task task = findAccessibleTask(taskId, requester);
 
         if (!isStatusTransitionAllowed(task.getStatus(), newStatus)) {
-            throw new TaskStatusTransitionException("Transition from " + task.getStatus()
-                    + " to " + newStatus + " is not allowed");
+            throw new TaskStatusTransitionException(
+                    "Transition from " + task.getStatus()
+                            + " to " + newStatus + " is not allowed"
+            );
         }
 
         task.setStatus(newStatus);
 
         Task updatedTask = taskRepository.save(task);
+
+        if (newStatus == TaskStatus.COMPLETED) {
+            tasksCompletedCounter.increment();
+        }
 
         return taskMapper.toResponseDTO(updatedTask);
     }
@@ -159,16 +195,22 @@ public class TaskService {
     }
 
     public long getCompletedTasksCount(User user) {
-        return taskRepository.countByUserAndStatus(user, TaskStatus.COMPLETED);
+        return taskRepository.countByUserAndStatus(
+                user,
+                TaskStatus.COMPLETED
+        );
     }
 
     private Task findAccessibleTask(Long taskId, User requester) {
         if (isAdmin(requester)) {
-            return taskRepository.findById(taskId).orElseThrow(() -> new TaskNotFoundException("Task not found"));
+            return taskRepository.findById(taskId)
+                    .orElseThrow(() ->
+                            new TaskNotFoundException("Task not found"));
         }
 
-        return taskRepository.findByIdAndUser(taskId, requester).orElseThrow(() ->
-                new TaskNotFoundException("Task not found"));
+        return taskRepository.findByIdAndUser(taskId, requester)
+                .orElseThrow(() ->
+                        new TaskNotFoundException("Task not found"));
     }
 
     private boolean isAdmin(User user) {
@@ -177,7 +219,9 @@ public class TaskService {
 
     private void requireAdmin(User user) {
         if (!isAdmin(user)) {
-            throw new TaskAccessDeniedException("Administrator role is required");
+            throw new TaskAccessDeniedException(
+                    "Administrator role is required"
+            );
         }
     }
 
@@ -190,10 +234,15 @@ public class TaskService {
         }
 
         return switch (currentStatus) {
-            case TODO -> newStatus == TaskStatus.IN_PROGRESS || newStatus == TaskStatus.CANCELLED;
+            case TODO ->
+                    newStatus == TaskStatus.IN_PROGRESS
+                            || newStatus == TaskStatus.CANCELLED;
 
-            case IN_PROGRESS -> newStatus == TaskStatus.TODO || newStatus == TaskStatus.COMPLETED
-                    || newStatus == TaskStatus.CANCELLED;
+            case IN_PROGRESS ->
+                    newStatus == TaskStatus.TODO
+                            || newStatus == TaskStatus.COMPLETED
+                            || newStatus == TaskStatus.CANCELLED;
+
             case COMPLETED, CANCELLED -> false;
         };
     }

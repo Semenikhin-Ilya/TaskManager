@@ -1,6 +1,8 @@
 
 package ru.javarush.app.task.service;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,8 +52,16 @@ class TaskServiceTest {
     @Mock
     private UserRepository userRepository;
 
-    @InjectMocks
     private TaskService taskService;
+
+    @Mock
+    private MeterRegistry meterRegistry;
+
+    @Mock
+    private Counter tasksCreatedCounter;
+
+    @Mock
+    private Counter tasksCompletedCounter;
 
     private User user;
     private User admin;
@@ -89,6 +99,19 @@ class TaskServiceTest {
         );
 
         pageable = PageRequest.of(0, 10);
+
+        when(meterRegistry.counter("tasks.created"))
+                .thenReturn(tasksCreatedCounter);
+
+        when(meterRegistry.counter("tasks.completed"))
+                .thenReturn(tasksCompletedCounter);
+
+        taskService = new TaskService(
+                taskRepository,
+                taskMapper,
+                userRepository,
+                meterRegistry
+        );
     }
 
     @Test
@@ -109,6 +132,7 @@ class TaskServiceTest {
         assertEquals(responseDTO, result);
         verify(taskMapper).toEntity(dto, user);
         verify(taskRepository).save(task);
+        verify(tasksCreatedCounter).increment();
     }
 
     @Test
@@ -129,6 +153,7 @@ class TaskServiceTest {
 
         verify(userRepository).findById(7L);
         verify(taskMapper).toEntity(dto, user);
+        verify(tasksCreatedCounter).increment();
     }
 
     @Test
@@ -146,6 +171,7 @@ class TaskServiceTest {
         );
 
         verifyNoInteractions(userRepository, taskMapper, taskRepository);
+        verify(tasksCreatedCounter, never()).increment();
     }
 
     @Test
@@ -366,6 +392,7 @@ class TaskServiceTest {
         assertEquals(TaskStatus.IN_PROGRESS, task.getStatus());
 
         verify(taskRepository).save(task);
+        verify(tasksCompletedCounter, never()).increment();
     }
 
     @Test
@@ -383,6 +410,7 @@ class TaskServiceTest {
         assertEquals(TaskStatus.COMPLETED, task.getStatus());
 
         verify(taskRepository).save(task);
+        verify(tasksCompletedCounter).increment();
     }
 
     @Test
@@ -400,6 +428,7 @@ class TaskServiceTest {
         );
 
         verify(taskRepository, never()).save(any());
+        verify(tasksCompletedCounter, never()).increment();
     }
 
     @Test
@@ -419,6 +448,7 @@ class TaskServiceTest {
         );
 
         verify(taskRepository, never()).save(any());
+        verify(tasksCompletedCounter, never()).increment();
     }
 
     @Test
