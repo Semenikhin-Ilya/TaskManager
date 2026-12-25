@@ -2,7 +2,10 @@ package ru.javarush.app.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -92,4 +95,18 @@ public class GlobalExceptionHandler {
     public ErrorResponseDTO handleTaskAccessDeniedException(TaskAccessDeniedException exception, HttpServletRequest request) {
         return createErrorResponseDTO(HttpStatus.FORBIDDEN, exception.getMessage(), request);
     }
+
+    @ExceptionHandler(AuthenticationException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErrorResponseDTO handleAuthenticationException(
+            AuthenticationException exception,
+            HttpServletRequest request
+    ) {
+        return createErrorResponseDTO(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid email or password.",
+                request
+        );
+    }
+
 }

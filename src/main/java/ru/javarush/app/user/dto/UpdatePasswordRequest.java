@@ -5,10 +5,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 public record UpdatePasswordRequest(
-        @NotBlank(message = "The email field must not be empty.")
-        @Email(message = "The email address must be correct.")
-        String email,
-
         @NotBlank(message = "The password field must not be empty.")
         String currentPassword,
 

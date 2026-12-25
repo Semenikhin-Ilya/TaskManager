@@ -31,6 +31,8 @@ public class UserService {
     }
 
     public void updatePassword(String email, String currentPassword, String newPassword) {
+        email = email.strip().toLowerCase();
+
         User user = userRepository.findByEmail(email).orElseThrow(() -> new UserNotFoundException("Email not found"));
 
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {

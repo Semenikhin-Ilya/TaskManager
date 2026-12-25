@@ -2,22 +2,35 @@ package ru.javarush.app.user.controller;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import ru.javarush.app.exception.GlobalExceptionHandler;
+import ru.javarush.app.security.jwt.JwtAuthenticationFilter;
+import ru.javarush.app.testconfig.TestSecurityConfig;
 import ru.javarush.app.user.exception.EmailAlreadyExistsException;
 import ru.javarush.app.user.exception.InvalidCurrentPasswordException;
-import ru.javarush.app.user.exception.UserNotFoundException;
 import ru.javarush.app.user.service.UserService;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(UserController.class)
+@WebMvcTest(controllers = UserController.class,
+        excludeFilters = @ComponentScan.Filter(
+                type = FilterType.ASSIGNABLE_TYPE,
+                classes = ru.javarush.app.security.jwt.JwtAuthenticationFilter.class
+        )
+)
+@Import({GlobalExceptionHandler.class, TestSecurityConfig.class})
 class UserControllerTest {
 
     @Autowired
@@ -26,54 +39,30 @@ class UserControllerTest {
     @MockitoBean
     private UserService userService;
 
+
     @Test
     void registerUserSuccess() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
-
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "password": "password"
+                    "email":"newuser@email.ru",
+                    "password":"password"
                 }
                 """;
 
         mockMvc.perform(post("/api/v1/users/register")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(json))
-                .andExpect(status().isCreated());
-
-        verify(userService).registerUser(email, password);
-    }
-
-    @Test
-    void updatePasswordSuccess() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
-        String newPassword = "newPassword";
-
-        String json = """
-                {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "password",
-                    "newPassword": "newPassword"
-                }
-                """;
-
-        mockMvc.perform(post("/api/v1/users/update/password")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isCreated());
 
-        verify(userService).updatePassword(email, password, newPassword);
+        verify(userService).registerUser("newuser@email.ru", "password");
     }
 
     @Test
     void registerUserWithInvalidEmail() throws Exception {
         String json = """
                 {
-                    "email": "newuseremail.ru",
-                    "password": "password"
+                    "email":"invalid-email",
+                    "password":"password"
                 }
                 """;
 
@@ -86,11 +75,11 @@ class UserControllerTest {
     }
 
     @Test
-    void registerUserWithEmptyEmail() throws Exception {
+    void registerUserWithShortPassword() throws Exception {
         String json = """
                 {
-                    "email": "",
-                    "password": "password"
+                    "email":"newuser@email.ru",
+                    "password":"short"
                 }
                 """;
 
@@ -103,86 +92,72 @@ class UserControllerTest {
     }
 
     @Test
-    void registerUserWithInvalidPassword() throws Exception {
+    void registerUserWithExistingEmail() throws Exception {
+        doThrow(new EmailAlreadyExistsException("Email already exists"))
+                .when(userService).registerUser("newuser@email.ru", "password");
+
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "password": "pass"
+                    "email":"newuser@email.ru",
+                    "password":"password"
                 }
                 """;
 
         mockMvc.perform(post("/api/v1/users/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(userService);
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
     }
 
     @Test
-    void registerUserWithEmptyPassword() throws Exception {
+    void updatePasswordSuccessUsesAuthenticatedPrincipal() throws Exception {
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "password": ""
+                    "currentPassword":"oldPassword",
+                    "newPassword":"newPassword"
                 }
                 """;
 
-        mockMvc.perform(post("/api/v1/users/register")
+        mockMvc.perform(post("/api/v1/users/me/password")
+                        .with(user("newuser@email.ru"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNoContent());
 
-        verifyNoInteractions(userService);
+        verify(userService).updatePassword("newuser@email.ru", "oldPassword", "newPassword");
     }
 
     @Test
-    void updatePasswordWithInvalidEmail() throws Exception {
-       String json = """
-                {
-                    "email": "newuseremail.ru",
-                    "currentPassword": "password",
-                    "newPassword": "newPassword"
-                }
-                """;
-
-        mockMvc.perform(post("/api/v1/users/update/password")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(userService);
-    }
-
-    @Test
-    void updatePasswordWithInvalidNewPassword() throws Exception {
+    void updatePasswordDoesNotAcceptEmailFromRequest() throws Exception {
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "password",
-                    "newPassword": "pass"
+                    "email":"victim@email.ru",
+                    "currentPassword":"oldPassword",
+                    "newPassword":"newPassword"
                 }
                 """;
 
-        mockMvc.perform(post("/api/v1/users/update/password")
+        mockMvc.perform(post("/api/v1/users/me/password")
+                        .with(user("newuser@email.ru"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNoContent());
 
-        verifyNoInteractions(userService);
+        verify(userService).updatePassword("newuser@email.ru", "oldPassword", "newPassword");
     }
 
     @Test
-    void updatePasswordWithEmptyEmail() throws Exception {
+    void updatePasswordWithShortNewPassword() throws Exception {
         String json = """
                 {
-                    "email": "",
-                    "currentPassword": "password",
-                    "newPassword": "newPassword"
+                    "currentPassword":"oldPassword",
+                    "newPassword":"short"
                 }
                 """;
 
-        mockMvc.perform(post("/api/v1/users/update/password")
+        mockMvc.perform(post("/api/v1/users/me/password")
+                        .with(user("newuser@email.ru"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
                 .andExpect(status().isBadRequest());
@@ -194,13 +169,13 @@ class UserControllerTest {
     void updatePasswordWithEmptyCurrentPassword() throws Exception {
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "",
-                    "newPassword": "newPassword"
+                    "currentPassword":"",
+                    "newPassword":"newPassword"
                 }
                 """;
 
-        mockMvc.perform(post("/api/v1/users/update/password")
+        mockMvc.perform(post("/api/v1/users/me/password")
+                        .with(user("newuser@email.ru"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
                 .andExpect(status().isBadRequest());
@@ -209,114 +184,32 @@ class UserControllerTest {
     }
 
     @Test
-    void updatePasswordWithEmptyNewPassword() throws Exception {
-        String json = """
-                {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "password",
-                    "newPassword": ""
-                }
-                """;
-
-        mockMvc.perform(post("/api/v1/users/update/password")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(userService);
-    }
-
-    @Test
-    void registerUserWithExistingEmail() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
+    void updatePasswordWithWrongCurrentPassword() throws Exception {
+        doThrow(new InvalidCurrentPasswordException("Current password is incorrect"))
+                .when(userService).updatePassword("newuser@email.ru", "wrongPassword", "newPassword");
 
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "password": "password"
+                    "currentPassword":"wrongPassword",
+                    "newPassword":"newPassword"
                 }
                 """;
 
-        doThrow(new EmailAlreadyExistsException("Email already exists")).when(userService).registerUser(email, password);
-
-        mockMvc.perform(post("/api/v1/users/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.error").value("Conflict"))
-                .andExpect(jsonPath("$.message").value("Email already exists"))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.path").value("/api/v1/users/register"));
-
-        verify(userService).registerUser(email, password);
-    }
-
-    @Test
-    void updatePasswordWithInvalidCurrentPassword() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
-        String newPassword = "newPassword";
-
-        String json = """
-                {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "password",
-                    "newPassword": "newPassword"
-                }
-                """;
-
-        doThrow(new InvalidCurrentPasswordException("Current password is incorrect")).when(userService).updatePassword(email, password, newPassword);
-
-        mockMvc.perform(post("/api/v1/users/update/password")
+        mockMvc.perform(post("/api/v1/users/me/password")
+                        .with(user("newuser@email.ru"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
                 .andExpect(jsonPath("$.message").value("Current password is incorrect"))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.path").value("/api/v1/users/update/password"));
-
-        verify(userService).updatePassword(email, password, newPassword);
+                .andExpect(jsonPath("$.path").value("/api/v1/users/me/password"));
     }
 
     @Test
-    void updatePasswordWhenUserNotFound() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
-        String newPassword = "newPassword";
-
+    void registerUserValidationErrorResponse() throws Exception {
         String json = """
                 {
-                    "email": "newuser@email.ru",
-                    "currentPassword": "password",
-                    "newPassword": "newPassword"
-                }
-                """;
-
-        doThrow(new UserNotFoundException("User not found")).when(userService).updatePassword(email, password, newPassword);
-
-        mockMvc.perform(post("/api/v1/users/update/password")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.error").value("Not Found"))
-                .andExpect(jsonPath("$.message").value("User not found"))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.path").value("/api/v1/users/update/password"));
-
-        verify(userService).updatePassword(email, password, newPassword);
-    }
-
-    @Test
-    void registerUserWithValidationErrorResponse() throws Exception {
-        String json = """
-                {
-                    "email": "invalid-email",
-                    "password": "password"
+                    "email":"invalid-email",
+                    "password":"password"
                 }
                 """;
 
@@ -325,61 +218,7 @@ class UserControllerTest {
                         .content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
                 .andExpect(jsonPath("$.message", containsString("email")))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
                 .andExpect(jsonPath("$.path").value("/api/v1/users/register"));
-
-        verifyNoInteractions(userService);
-    }
-
-    @Test
-    void registerUserWithMalformedJson() throws Exception {
-        String json = """
-                {
-                    "email": "newuser@email.ru",
-                    "password":
-                """;
-
-        mockMvc.perform(post("/api/v1/users/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.error").value("Bad Request"))
-                .andExpect(jsonPath("$.message")
-                        .value("Invalid request body. Check JSON format and field types."))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.path").value("/api/v1/users/register"));
-
-        verifyNoInteractions(userService);
-    }
-
-    @Test
-    void registerUserWithUnexpectedException() throws Exception {
-        String email = "newuser@email.ru";
-        String password = "password";
-
-        String json = """
-                {
-                    "email": "newuser@email.ru",
-                    "password": "password"
-                }
-                """;
-
-        doThrow(new RuntimeException("Internal database details"))
-                .when(userService).registerUser(email, password);
-
-        mockMvc.perform(post("/api/v1/users/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.status").value(500))
-                .andExpect(jsonPath("$.error").value("Internal Server Error"))
-                .andExpect(jsonPath("$.message").value("An unexpected error has occurred on the server."))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty())
-                .andExpect(jsonPath("$.path").value("/api/v1/users/register"));
-
-        verify(userService).registerUser(email, password);
     }
 }

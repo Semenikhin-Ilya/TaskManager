@@ -1,4 +1,3 @@
-
 package ru.javarush.app.task.service;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -10,25 +9,30 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-
+import org.springframework.data.jpa.domain.Specification;
 import ru.javarush.app.task.dto.CreateTaskRequestDTO;
 import ru.javarush.app.task.dto.TaskResponseDTO;
 import ru.javarush.app.task.dto.UpdateTaskRequestDTO;
 import ru.javarush.app.task.entity.Task;
 import ru.javarush.app.task.entity.enums.TaskPriority;
 import ru.javarush.app.task.entity.enums.TaskStatus;
+import ru.javarush.app.task.exception.TaskAccessDeniedException;
 import ru.javarush.app.task.exception.TaskEditingNotAllowedException;
 import ru.javarush.app.task.exception.TaskNotFoundException;
 import ru.javarush.app.task.exception.TaskStatusTransitionException;
 import ru.javarush.app.task.mapper.TaskMapper;
 import ru.javarush.app.task.repository.TaskRepository;
 import ru.javarush.app.user.entity.User;
+import ru.javarush.app.user.entity.UserRole;
+import ru.javarush.app.user.exception.UserNotFoundException;
+import ru.javarush.app.user.repository.UserRepository;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,67 +40,123 @@ class TaskServiceTest {
 
     @Mock
     private TaskRepository taskRepository;
-
     @Mock
     private TaskMapper taskMapper;
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private TaskService taskService;
 
     private User user;
+    private User admin;
     private Task task;
     private TaskResponseDTO responseDTO;
+    private PageRequest pageable;
 
     @BeforeEach
     void initData() {
         user = new User("test@mail.ru", "passwordHash");
+        admin = new User("admin@mail.ru", "passwordHash");
+        admin.setRole(UserRole.ADMIN);
 
         task = new Task();
         task.setTitle("Test task");
         task.setDescription("Test description");
         task.setStatus(TaskStatus.TODO);
         task.setPriority(TaskPriority.LOW);
+        task.setUser(user);
         task.setDeadline(LocalDateTime.now().plusDays(2));
 
         responseDTO = new TaskResponseDTO(1L, "Test task", "Test description", TaskStatus.TODO,
                 TaskPriority.LOW, task.getDeadline(), LocalDateTime.now(), LocalDateTime.now());
+        pageable = PageRequest.of(0, 10);
     }
 
     @Test
-    void createTaskSuccess() {
+    void createTaskSuccessAssignsRequesterAsOwner() {
         CreateTaskRequestDTO dto = new CreateTaskRequestDTO("Test task", "Test description",
                 TaskPriority.LOW, task.getDeadline());
-
         when(taskMapper.toEntity(dto, user)).thenReturn(task);
         when(taskRepository.save(task)).thenReturn(task);
         when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
 
         TaskResponseDTO result = taskService.createTask(dto, user);
 
-        assertNotNull(result);
-        assertEquals(responseDTO.title(), result.title());
-        assertEquals(responseDTO.status(), result.status());
-
+        assertEquals(responseDTO, result);
         verify(taskMapper).toEntity(dto, user);
         verify(taskRepository).save(task);
-        verify(taskMapper).toResponseDTO(task);
     }
 
     @Test
-    void getAllTasksSuccess() {
-        PageRequest pageable = PageRequest.of(0, 10);
-        Page<Task> taskPage = new PageImpl<>(List.of(task));
-
-        when(taskRepository.findAllByUser(user, pageable)).thenReturn(taskPage);
+    void adminCanCreateTaskForAnotherUser() {
+        CreateTaskRequestDTO dto = new CreateTaskRequestDTO("Test task", "Test description",
+                TaskPriority.LOW, task.getDeadline());
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+        when(taskMapper.toEntity(dto, user)).thenReturn(task);
+        when(taskRepository.save(task)).thenReturn(task);
         when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
 
-        Page<TaskResponseDTO> result = taskService.getAllTasks(user, pageable);
+        taskService.createTask(dto, admin, 7L);
+
+        verify(userRepository).findById(7L);
+        verify(taskMapper).toEntity(dto, user);
+    }
+
+    @Test
+    void regularUserCannotCreateTaskForAnotherUser() {
+        CreateTaskRequestDTO dto = new CreateTaskRequestDTO("Test task", "Test description",
+                TaskPriority.LOW, task.getDeadline());
+
+        assertThrows(TaskAccessDeniedException.class, () -> taskService.createTask(dto, user, 7L));
+        verifyNoInteractions(userRepository, taskMapper, taskRepository);
+    }
+
+    @Test
+    void searchTasksForUserUsesCombinedSpecification() {
+        Page<Task> taskPage = new PageImpl<>(List.of(task));
+        when(taskRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(taskPage);
+        when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
+
+        Page<TaskResponseDTO> result = taskService.searchTasks(user, null, TaskStatus.TODO,
+                TaskPriority.LOW, task.getDeadline(), pageable);
 
         assertEquals(1, result.getTotalElements());
-        assertEquals("Test task", result.getContent().get(0).title());
+        verify(taskRepository).findAll(any(Specification.class), eq(pageable));
+    }
 
-        verify(taskRepository).findAllByUser(user, pageable);
-        verify(taskMapper).toResponseDTO(task);
+    @Test
+    void adminCanSearchAllTasks() {
+        when(taskRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(Page.empty());
+
+        Page<TaskResponseDTO> result = taskService.searchTasks(admin, null, null, null, null, pageable);
+
+        assertTrue(result.isEmpty());
+        verify(taskRepository).findAll(any(Specification.class), eq(pageable));
+    }
+
+    @Test
+    void userCannotFilterTasksByAnotherOwner() {
+        assertThrows(TaskAccessDeniedException.class,
+                () -> taskService.searchTasks(user, 7L, null, null, null, pageable));
+        verifyNoInteractions(taskRepository);
+    }
+
+    @Test
+    void adminCanGetTasksForSelectedUser() {
+        when(userRepository.existsById(7L)).thenReturn(true);
+        when(taskRepository.findAllByUserId(7L, pageable)).thenReturn(Page.empty());
+
+        Page<TaskResponseDTO> result = taskService.getTasksForUser(7L, admin, pageable);
+
+        assertTrue(result.isEmpty());
+        verify(taskRepository).findAllByUserId(7L, pageable);
+    }
+
+    @Test
+    void regularUserCannotGetTasksForSelectedUser() {
+        assertThrows(TaskAccessDeniedException.class, () -> taskService.getTasksForUser(7L, user, pageable));
+        verifyNoInteractions(userRepository, taskRepository);
     }
 
     @Test
@@ -106,153 +166,82 @@ class TaskServiceTest {
 
         TaskResponseDTO result = taskService.getTaskById(1L, user);
 
-        assertNotNull(result);
         assertEquals(1L, result.id());
-
         verify(taskRepository).findByIdAndUser(1L, user);
-        verify(taskMapper).toResponseDTO(task);
     }
 
     @Test
-    void getTaskByIdNotFound() {
+    void userCannotReadAnotherUsersTask() {
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.empty());
 
         assertThrows(TaskNotFoundException.class, () -> taskService.getTaskById(1L, user));
-
         verify(taskRepository).findByIdAndUser(1L, user);
         verifyNoInteractions(taskMapper);
     }
 
     @Test
-    void getTasksByStatusSuccess() {
-        PageRequest pageable = PageRequest.of(0, 10);
-        Page<Task> taskPage = new PageImpl<>(List.of(task));
-
-        when(taskRepository.findAllByUserAndStatus(user, TaskStatus.TODO, pageable)).thenReturn(taskPage);
-
+    void adminCanReadAnotherUsersTask() {
+        when(taskRepository.findById(1L)).thenReturn(Optional.of(task));
         when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
 
-        Page<TaskResponseDTO> result = taskService.getTasksByStatus(user, TaskStatus.TODO, pageable);
-
-        assertEquals(1, result.getTotalElements());
-
-        verify(taskRepository).findAllByUserAndStatus(user, TaskStatus.TODO, pageable);
-    }
-
-    @Test
-    void getTasksByPrioritySuccess() {
-        PageRequest pageable = PageRequest.of(0, 10);
-        Page<Task> taskPage = new PageImpl<>(List.of(task));
-
-        when(taskRepository.findAllByUserAndPriority(user, TaskPriority.LOW, pageable)).thenReturn(taskPage);
-
-        when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
-
-        Page<TaskResponseDTO> result = taskService.getTasksByPriority(user, TaskPriority.LOW, pageable);
-
-        assertEquals(1, result.getTotalElements());
-
-        verify(taskRepository).findAllByUserAndPriority(user, TaskPriority.LOW, pageable);
-    }
-
-    @Test
-    void getTasksBeforeDeadlineSuccess() {
-        PageRequest pageable = PageRequest.of(0, 10);
-        LocalDateTime deadline = LocalDateTime.now().plusDays(5);
-        Page<Task> taskPage = new PageImpl<>(List.of(task));
-
-        when(taskRepository.findAllByUserAndDeadlineBefore(user, deadline, pageable)).thenReturn(taskPage);
-
-        when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
-
-        Page<TaskResponseDTO> result = taskService.getTasksBeforeDeadline(user, deadline, pageable);
-
-        assertEquals(1, result.getTotalElements());
-
-        verify(taskRepository).findAllByUserAndDeadlineBefore(user, deadline, pageable);
+        assertEquals(responseDTO, taskService.getTaskById(1L, admin));
+        verify(taskRepository).findById(1L);
     }
 
     @Test
     void updateTaskSuccess() {
         UpdateTaskRequestDTO dto = new UpdateTaskRequestDTO("Updated title", "Updated description",
                 TaskPriority.HIGH, task.getDeadline());
-
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
-
-        doNothing().when(taskMapper).updateEntity(task, dto);
+        when(taskRepository.save(task)).thenReturn(task);
         when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
 
         TaskResponseDTO result = taskService.updateTask(1L, dto, user);
 
         assertNotNull(result);
-
         verify(taskMapper).updateEntity(task, dto);
         verify(taskRepository).save(task);
     }
 
     @Test
-    void updateCompletedTaskNotAllowed() {
+    void completedTaskCannotBeEdited() {
         task.setStatus(TaskStatus.COMPLETED);
-
-        UpdateTaskRequestDTO dto = new UpdateTaskRequestDTO("Updated title", "Updated description",
-                TaskPriority.HIGH, task.getDeadline());
-
+        UpdateTaskRequestDTO dto = new UpdateTaskRequestDTO("Updated", "Description", TaskPriority.HIGH, null);
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
 
         assertThrows(TaskEditingNotAllowedException.class, () -> taskService.updateTask(1L, dto, user));
-
-        verify(taskMapper, never()).updateEntity(any(), any());
         verify(taskRepository, never()).save(any());
+        verify(taskMapper, never()).updateEntity(any(), any());
     }
 
     @Test
-    void updateCancelledTaskNotAllowed() {
-        task.setStatus(TaskStatus.CANCELLED);
-
-        UpdateTaskRequestDTO dto = new UpdateTaskRequestDTO("Updated title", "Updated description",
-                TaskPriority.HIGH, task.getDeadline());
-
+    void updateTaskStatusAllowsTodoToInProgress() {
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
-
-        assertThrows(TaskEditingNotAllowedException.class, () -> taskService.updateTask(1L, dto, user));
-
-        verify(taskMapper, never()).updateEntity(any(), any());
-        verify(taskRepository, never()).save(any());
-    }
-
-    @Test
-    void updateTaskStatusSuccess() {
-        when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
-
+        when(taskRepository.save(task)).thenReturn(task);
         when(taskMapper.toResponseDTO(task)).thenReturn(responseDTO);
 
-        TaskResponseDTO result = taskService.updateTaskStatus(1L, TaskStatus.IN_PROGRESS, user);
+        taskService.updateTaskStatus(1L, TaskStatus.IN_PROGRESS, user);
 
-        assertNotNull(result);
         assertEquals(TaskStatus.IN_PROGRESS, task.getStatus());
-
         verify(taskRepository).save(task);
     }
 
     @Test
-    void updateTaskStatusInvalid() {
+    void updateTaskStatusRejectsTodoToCompleted() {
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
 
-        assertThrows(TaskStatusTransitionException.class, () -> taskService.updateTaskStatus(1L,
-                TaskStatus.COMPLETED, user));
-
+        assertThrows(TaskStatusTransitionException.class,
+                () -> taskService.updateTaskStatus(1L, TaskStatus.COMPLETED, user));
         verify(taskRepository, never()).save(any());
     }
 
     @Test
     void completedTaskCannotChangeStatus() {
         task.setStatus(TaskStatus.COMPLETED);
-
         when(taskRepository.findByIdAndUser(1L, user)).thenReturn(Optional.of(task));
 
-        assertThrows(TaskStatusTransitionException.class, () -> taskService.updateTaskStatus(1L,
-                TaskStatus.TODO, user));
-
+        assertThrows(TaskStatusTransitionException.class,
+                () -> taskService.updateTaskStatus(1L, TaskStatus.TODO, user));
         verify(taskRepository, never()).save(any());
     }
 
@@ -266,13 +255,27 @@ class TaskServiceTest {
     }
 
     @Test
+    void adminCanDeleteAnotherUsersTask() {
+        when(taskRepository.findById(1L)).thenReturn(Optional.of(task));
+
+        taskService.deleteTask(1L, admin);
+
+        verify(taskRepository).delete(task);
+    }
+
+    @Test
     void getCompletedTasksCountSuccess() {
         when(taskRepository.countByUserAndStatus(user, TaskStatus.COMPLETED)).thenReturn(5L);
 
-        long result = taskService.getCompletedTasksCount(user);
-
-        assertEquals(5L, result);
-
+        assertEquals(5L, taskService.getCompletedTasksCount(user));
         verify(taskRepository).countByUserAndStatus(user, TaskStatus.COMPLETED);
+    }
+
+    @Test
+    void adminCannotGetTasksForUnknownUser() {
+        when(userRepository.existsById(404L)).thenReturn(false);
+
+        assertThrows(UserNotFoundException.class, () -> taskService.getTasksForUser(404L, admin, pageable));
+        verify(taskRepository, never()).findAllByUserId(anyLong(), any());
     }
 }

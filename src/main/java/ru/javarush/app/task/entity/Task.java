@@ -102,10 +102,6 @@ public class Task {
         this.deadline = deadline;
     }
 
-    public void setUpdatedAt(LocalDateTime updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
     public void setUser(User user) {
         this.user = user;
     }

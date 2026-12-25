@@ -23,3 +23,6 @@ spring:
   liquibase:
     enabled: true
     change-log: classpath:db/changelog/db.changelog-master.yaml
+jwt:
+  secret: ${JWT_SECRET:A/NNfsXS4Lv75IgY+vRcXM8mJcd1Gm3svKTnfiQo3VA=}
+  access-token-validity-ms: 900000
