@@ -1,7 +1,9 @@
 package ru.javarush.app.user.service;
 
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import ru.javarush.app.security.refresh.RefreshTokenService;
 import ru.javarush.app.user.entity.User;
 import ru.javarush.app.user.exception.EmailAlreadyExistsException;
 import ru.javarush.app.user.exception.InvalidCurrentPasswordException;
@@ -13,10 +15,12 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenService refreshTokenService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, RefreshTokenService refreshTokenService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.refreshTokenService = refreshTokenService;
     }
 
     public void registerUser(String email, String password) {
@@ -30,6 +34,7 @@ public class UserService {
         userRepository.save(user);
     }
 
+    @Transactional
     public void updatePassword(String email, String currentPassword, String newPassword) {
         email = email.strip().toLowerCase();
 
@@ -41,5 +46,6 @@ public class UserService {
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+        refreshTokenService.revokeAllUserTokens(user.getId());
     }
 }

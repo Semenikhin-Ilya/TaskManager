@@ -45,8 +45,3 @@ databaseChangeLog:
                   defaultValue: USER
                   constraints:
                     nullable: false
-
-              - addCheckConstraint:
-                  tableName: users
-                  constraintName: chk_users_role
-                  checkConstraint: "role IN ('USER', 'ADMIN')"

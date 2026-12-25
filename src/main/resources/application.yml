@@ -26,3 +26,4 @@ spring:
 jwt:
   secret: ${JWT_SECRET:A/NNfsXS4Lv75IgY+vRcXM8mJcd1Gm3svKTnfiQo3VA=}
   access-token-validity-ms: 900000
+  refresh-token-validity-ms: 604800

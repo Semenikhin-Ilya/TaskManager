@@ -1,3 +1,4 @@
+
 databaseChangeLog:
   - changeSet:
       id: 2
@@ -25,22 +26,22 @@ databaseChangeLog:
                   type: VARCHAR(500)
 
               - column:
-                 name: status
-                 type: VARCHAR(15)
-                 defaultValue: TODO
-                 constraints:
-                   nullable: false
+                  name: status
+                  type: VARCHAR(15)
+                  defaultValue: TODO
+                  constraints:
+                    nullable: false
 
               - column:
-                 name: priority
-                 type: VARCHAR(10)
-                 defaultValue: LOW
-                 constraints:
-                   nullable: false
+                  name: priority
+                  type: VARCHAR(10)
+                  defaultValue: LOW
+                  constraints:
+                    nullable: false
 
               - column:
-                 name: deadline
-                 type: TIMESTAMP
+                  name: deadline
+                  type: TIMESTAMP
 
               - column:
                   name: user_id
@@ -60,19 +61,9 @@ databaseChangeLog:
                   constraints:
                     nullable: false
 
-              - addForeignKeyConstraint:
-                  baseTableName: tasks
-                  baseColumnNames: user_id
-                  constraintName: fk_tasks_users
-                  referencedTableName: users
-                  referencedColumnNames: id
-
-              - addCheckConstraint:
-                  tableName: tasks
-                  constraintName: chk_tasks_status
-                  checkConstraint: "status IN ('TODO', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')"
-
-              - addCheckConstraint:
-                  tableName: tasks
-                  constraintName: chk_tasks_priority
-                  checkConstraint: "priority IN ('LOW', 'MEDIUM', 'HIGH')"
+        - addForeignKeyConstraint:
+            baseTableName: tasks
+            baseColumnNames: user_id
+            constraintName: fk_tasks_users
+            referencedTableName: users
+            referencedColumnNames: id
